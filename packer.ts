@@ -190,6 +190,7 @@ function extractExportStatement(
 	i: number,
 	lines: Readonly<string[]>,
 	exports: Declaration[],
+	isEntrypoint: boolean,
 ): [string, number] {
 	const internalExportCriterionMap = {
 		export: '',
@@ -219,7 +220,7 @@ function extractExportStatement(
 		result.objects.splice(1, result.objects.length - 1);
 
 		exports.push(run1[0]);
-		return [currLine.replace('export ', ''), i];
+		return [isEntrypoint ? currLine : currLine.replace('export ', ''), i];
 	}
 
 	const [success2, run2] = extractStatement(
@@ -230,15 +231,14 @@ function extractExportStatement(
 	);
 
 	if (!success2) throw new Error('Invalid export statement!');
-
-	run2[0].objects.splice(1, run2[0].objects.length - 1);
 	exports.push(run2[0]);
 
-	return [currLine, i];
+	return [isEntrypoint ? `export { ${run2[0].objects.join(', ')} };` : '', i];
 }
 
 function stripDeclarations(
 	lines: Readonly<string[]>,
+	isEntrypoint: boolean,
 ): [string[], Declaration[], Declaration[]] {
 	const newLines: string[] = [];
 
@@ -268,6 +268,7 @@ function stripDeclarations(
 				i,
 				lines,
 				exports,
+				isEntrypoint,
 			);
 
 			currLine = currLineNew;
@@ -283,8 +284,9 @@ function stripDeclarations(
 	return [newLines, imports, exports];
 }
 
-function getLinesAndImports(
+function getLinesAndDeclarations(
 	fileString: string,
+	isEntrypoint: boolean,
 ): [string[], Declaration[], Declaration[]] {
 	const lines: string[] = [];
 
@@ -303,7 +305,7 @@ function getLinesAndImports(
 		curr = '';
 	}
 
-	return stripDeclarations(lines);
+	return stripDeclarations(lines, isEntrypoint);
 }
 
 type File = {
@@ -324,6 +326,8 @@ async function getFileTree(path: string): Promise<File[]> {
 
 	const files: File[] = [];
 
+	let isEntrypoint = true;
+
 	while (queue.length > 0) {
 		const [currDir, currFilename] = queue.splice(0, 1)[0]!;
 		const filepath = Path.append(currDir, currFilename);
@@ -333,7 +337,10 @@ async function getFileTree(path: string): Promise<File[]> {
 		const file = await readFile(filepath, {
 			encoding: 'utf-8',
 		});
-		const [lines, imports, exports] = getLinesAndImports(file);
+		const [lines, imports, exports] = getLinesAndDeclarations(
+			file,
+			isEntrypoint,
+		);
 
 		files.push({
 			path: filepath,
@@ -350,6 +357,8 @@ async function getFileTree(path: string): Promise<File[]> {
 			if (!visited.includes(currPath))
 				queue.push([Path.dirname(currPath), Path.filename(currPath)]);
 		}
+
+		isEntrypoint = false;
 	}
 
 	for (let file of files) {
@@ -378,10 +387,8 @@ async function bundle(entryPoint: string, outputFile: string) {
 		queue.push(...files.filter((f) => f.dependencies.includes(curr)));
 	}
 
-	bundle = bundle.trim();
-
 	await mkdir(Path.dirname(outputFile), { recursive: true });
 	await writeFile(outputFile, bundle);
 }
 
-bundle('./src/index.js', './dist/bundle.js');
+await bundle('./src/index.js', './dist/bundle.js');
