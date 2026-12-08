@@ -207,6 +207,10 @@ function extractExportStatement(
 		'word 1': 'objects',
 	};
 
+	if (lines[i + 1]?.includes('arrUnsafe')) {
+		console.log();
+	}
+
 	const [success, run1] = extractStatement(
 		internalExportCriterionMap,
 		currLine,
@@ -292,6 +296,10 @@ function getLinesAndDeclarations(
 
 	let curr = '';
 	for (let i = 0; i < fileString.length; i++) {
+		if (i + 20 == fileString.indexOf('arrUnsafe')) {
+			console.log();
+		}
+
 		if (
 			fileString[i] != '\r' &&
 			fileString[i] != '\n' &&
@@ -301,7 +309,7 @@ function getLinesAndDeclarations(
 			continue;
 		}
 
-		if (!curr.includes('//')) lines.push(...splitLine(curr));
+		if (!curr.trim().startsWith('//')) lines.push(...splitLine(curr));
 		curr = '';
 	}
 
@@ -323,6 +331,7 @@ async function getFileTree(path: string): Promise<File[]> {
 	const ENTRYPOINT = Path.filename(path);
 
 	queue.push([PATH, ENTRYPOINT]);
+	visited.push(Path.append(PATH, ENTRYPOINT));
 
 	const files: File[] = [];
 
@@ -331,8 +340,6 @@ async function getFileTree(path: string): Promise<File[]> {
 	while (queue.length > 0) {
 		const [currDir, currFilename] = queue.splice(0, 1)[0]!;
 		const filepath = Path.append(currDir, currFilename);
-
-		visited.push(filepath);
 
 		const file = await readFile(filepath, {
 			encoding: 'utf-8',
@@ -354,8 +361,24 @@ async function getFileTree(path: string): Promise<File[]> {
 		for (let imp of imports) {
 			const currPath: string = Path.append(currDir, imp.path[0]!);
 
-			if (!visited.includes(currPath))
+			if (!visited.includes(currPath)) {
 				queue.push([Path.dirname(currPath), Path.filename(currPath)]);
+				visited.push(currPath);
+			}
+		}
+
+		if (isEntrypoint) {
+			for (let imp of exports) {
+				console.log(imp);
+
+				const currPath: string = Path.append(currDir, imp.path[0]!);
+
+				if (!visited.includes(currPath))
+					queue.push([
+						Path.dirname(currPath),
+						Path.filename(currPath),
+					]);
+			}
 		}
 
 		isEntrypoint = false;
@@ -372,19 +395,32 @@ async function getFileTree(path: string): Promise<File[]> {
 
 async function bundle(entryPoint: string, outputFile: string) {
 	const files: File[] = await getFileTree(entryPoint);
-	const rootFile = files.find((f) => f.dependencies.length == 0)!;
+	const rootFiles = files.filter((f) => f.dependencies.length == 0)!;
 
 	let bundle = '';
 
 	const queue: File[] = [];
-	queue.push(rootFile);
+	queue.push(...rootFiles);
+
+	const visited: string[] = [];
 
 	while (queue.length > 0) {
 		const curr: File = queue.splice(0, 1)[0]!;
+		visited.push(curr.path);
 
 		bundle += curr.contents + '\n';
 
-		queue.push(...files.filter((f) => f.dependencies.includes(curr)));
+		queue.push(
+			...files.filter(
+				(f) =>
+					f.dependencies.includes(curr) &&
+					!visited.includes(f.path) &&
+					(() => {
+						visited.push(f.path);
+						return true;
+					})(),
+			),
+		);
 	}
 
 	await mkdir(Path.dirname(outputFile), { recursive: true });
