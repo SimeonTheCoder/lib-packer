@@ -42,8 +42,3 @@ export class Path {
 		return asPath.toString();
 	};
 }
-
-const pathA = '~/Coding/JS';
-const pathB = '../CSharp/test';
-
-console.log(Path.append(pathA, pathB));

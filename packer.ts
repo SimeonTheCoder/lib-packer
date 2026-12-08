@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { Path } from './path.js';
+import { write } from 'node:fs';
 
 const STR_CHARS = '/\'"';
 // const SYMBOL_CHARS = ';,{}';
@@ -247,7 +248,7 @@ function stripDeclarations(
 	for (let i = 0; i < lines.length; i++) {
 		let currLine: string = lines[i]!;
 
-		if (currLine.includes('import')) {
+		if (currLine.trim().startsWith('import')) {
 			const [currLineNew, iNew] = extractImportStatement(
 				currLine,
 				i,
@@ -261,7 +262,7 @@ function stripDeclarations(
 			continue;
 		}
 
-		if (currLine.includes('export')) {
+		if (currLine.trim().startsWith('export')) {
 			const [currLineNew, iNew] = extractExportStatement(
 				currLine,
 				i,
@@ -305,42 +306,82 @@ function getLinesAndImports(
 	return stripDeclarations(lines);
 }
 
-const visited: string[] = [];
-const queue: [string, string][] = [];
+type File = {
+	path: string;
+	contents: string;
+	dependenciesStr: string[];
+	dependencies: File[];
+};
 
-const PATH = './src';
-const ENTRYPOINT = 'index.js';
+async function getFileTree(path: string): Promise<File[]> {
+	const visited: string[] = [];
+	const queue: [string, string][] = [];
 
-queue.push([PATH, ENTRYPOINT]);
+	const PATH = Path.dirname(path);
+	const ENTRYPOINT = Path.filename(path);
 
-while (queue.length > 0) {
-	const [currDir, currFile] = queue.splice(0, 1)[0]!;
-	const filename = Path.append(currDir, currFile);
+	queue.push([PATH, ENTRYPOINT]);
 
-	visited.push(filename);
+	const files: File[] = [];
 
-	const file = await readFile(filename, {
-		encoding: 'utf-8',
-	});
-	const [lines, imports, exports] = getLinesAndImports(file);
+	while (queue.length > 0) {
+		const [currDir, currFilename] = queue.splice(0, 1)[0]!;
+		const filepath = Path.append(currDir, currFilename);
 
-	for (let line of lines) {
-		console.log(line);
+		visited.push(filepath);
+
+		const file = await readFile(filepath, {
+			encoding: 'utf-8',
+		});
+		const [lines, imports, exports] = getLinesAndImports(file);
+
+		files.push({
+			path: filepath,
+			contents: lines.join('\n'),
+			dependencies: [],
+			dependenciesStr: imports.map((i) =>
+				Path.append(currDir, i.path[0]!),
+			),
+		});
+
+		for (let imp of imports) {
+			const currPath: string = Path.append(currDir, imp.path[0]!);
+
+			if (!visited.includes(currPath))
+				queue.push([Path.dirname(currPath), Path.filename(currPath)]);
+		}
 	}
 
-	for (let exp of exports) {
-		console.log(exp);
+	for (let file of files) {
+		file.dependencies = file.dependenciesStr.map(
+			(d) => files.find((f) => f.path == d)!,
+		);
 	}
 
-	for (let imp of imports) {
-		console.log(imp);
-
-		const currPath: string = Path.append(currDir, imp.path[0]!);
-		if (!visited.includes(currPath))
-			queue.push([Path.dirname(currPath), Path.filename(currPath)]);
-
-		console.log(currPath);
-		console.log(Path.dirname(currPath));
-		console.log(Path.filename(currPath));
-	}
+	return files;
 }
+
+async function bundle(entryPoint: string, outputFile: string) {
+	const files: File[] = await getFileTree(entryPoint);
+	const rootFile = files.find((f) => f.dependencies.length == 0)!;
+
+	let bundle = '';
+
+	const queue: File[] = [];
+	queue.push(rootFile);
+
+	while (queue.length > 0) {
+		const curr: File = queue.splice(0, 1)[0]!;
+
+		bundle += curr.contents + '\n';
+
+		queue.push(...files.filter((f) => f.dependencies.includes(curr)));
+	}
+
+	bundle = bundle.trim();
+
+	await mkdir(Path.dirname(outputFile), { recursive: true });
+	await writeFile(outputFile, bundle);
+}
+
+bundle('./src/index.js', './dist/bundle.js');
