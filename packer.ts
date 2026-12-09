@@ -393,7 +393,7 @@ async function getFileTree(path: string): Promise<File[]> {
 	return files;
 }
 
-async function bundle(entryPoint: string, outputFile: string) {
+export async function bundle(entryPoint: string, outputFile: string) {
 	const files: File[] = await getFileTree(entryPoint);
 	const rootFiles = files.filter((f) => f.dependencies.length == 0)!;
 
@@ -427,4 +427,4 @@ async function bundle(entryPoint: string, outputFile: string) {
 	await writeFile(outputFile, bundle);
 }
 
-await bundle('./src/index.js', './dist/bundle.js');
+// await bundle('./src/index.js', './dist/bundle.js');
