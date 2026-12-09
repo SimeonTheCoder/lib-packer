@@ -323,7 +323,7 @@ type File = {
 	dependencies: File[];
 };
 
-async function getFileTree(path: string): Promise<File[]> {
+async function getFileTree(path: string, tsMode?: boolean): Promise<File[]> {
 	const visited: string[] = [];
 	const queue: [string, string][] = [];
 
@@ -339,7 +339,12 @@ async function getFileTree(path: string): Promise<File[]> {
 
 	while (queue.length > 0) {
 		const [currDir, currFilename] = queue.splice(0, 1)[0]!;
-		const filepath = Path.append(currDir, currFilename);
+		const filepath = Path.append(
+			currDir,
+			tsMode ? currFilename.replace('.js', '.ts') : currFilename,
+		);
+
+		console.log(filepath);
 
 		const file = await readFile(filepath, {
 			encoding: 'utf-8',
@@ -354,7 +359,10 @@ async function getFileTree(path: string): Promise<File[]> {
 			contents: lines.join('\n'),
 			dependencies: [],
 			dependenciesStr: imports.map((i) =>
-				Path.append(currDir, i.path[0]!),
+				Path.append(
+					currDir,
+					tsMode ? i.path[0]!.replace('.js', '.ts') : i.path[0]!,
+				),
 			),
 		});
 
@@ -393,8 +401,12 @@ async function getFileTree(path: string): Promise<File[]> {
 	return files;
 }
 
-export async function bundle(entryPoint: string, outputFile: string) {
-	const files: File[] = await getFileTree(entryPoint);
+export async function bundle(
+	entryPoint: string,
+	outputFile: string,
+	tsMode?: boolean,
+) {
+	const files: File[] = await getFileTree(entryPoint, tsMode);
 	const rootFiles = files.filter((f) => f.dependencies.length == 0)!;
 
 	let bundle = '';
@@ -427,4 +439,4 @@ export async function bundle(entryPoint: string, outputFile: string) {
 	await writeFile(outputFile, bundle);
 }
 
-// await bundle('./src/index.js', './dist/bundle.js');
+await bundle('./src/index.ts', './dist/bundle.ts', true);
